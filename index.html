@@ -1,0 +1,298 @@
+<!doctype html>
+<html lang="nl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Actuele Dronezones</title>
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+<style>
+  :root {
+    --bg: #f6f7f9; --panel: #ffffff; --text: #1d2330; --muted: #5d6778; --border: #dde1e7;
+    --accent: #2457d6;
+    --prohibited: #d1343b; --auth: #e07b12; --conditional: #c9a70a; --none: #2f9e57; --unknown: #6b7280;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      --bg: #12151b; --panel: #1b2029; --text: #e6e9ef; --muted: #9aa4b4; --border: #2d3441; --accent: #7aa2ff;
+    }
+  }
+  :root[data-theme="dark"] {
+    --bg: #12151b; --panel: #1b2029; --text: #e6e9ef; --muted: #9aa4b4; --border: #2d3441; --accent: #7aa2ff;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; background: var(--bg); color: var(--text);
+    font: 14px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+  #app { display: grid; grid-template-columns: 360px 1fr; height: 100%; }
+  aside { background: var(--panel); border-right: 1px solid var(--border); overflow-y: auto; padding: 16px; }
+  #map { height: 100%; }
+  h1 { font-size: 18px; margin: 0 0 4px; }
+  .sub { color: var(--muted); margin: 0 0 14px; font-size: 13px; }
+  fieldset { border: 1px solid var(--border); border-radius: 8px; margin: 0 0 12px; padding: 10px 12px; }
+  legend { font-weight: 600; padding: 0 4px; font-size: 13px; }
+  label { display: block; margin: 4px 0; }
+  input[type=text], input[type=datetime-local], input[type=search] {
+    width: 100%; padding: 6px 8px; border: 1px solid var(--border); border-radius: 6px;
+    background: var(--bg); color: var(--text); font: inherit; }
+  input[type=range] { width: 100%; }
+  button { font: inherit; padding: 6px 10px; border-radius: 6px; border: 1px solid var(--border);
+    background: var(--bg); color: var(--text); cursor: pointer; }
+  button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+  .row { display: flex; gap: 6px; align-items: center; }
+  .row > * { flex: 1; }
+  .row > button { flex: 0 0 auto; }
+  #drop { border: 2px dashed var(--border); border-radius: 8px; padding: 10px; text-align: center; color: var(--muted); margin-top: 6px; }
+  #drop.over { border-color: var(--accent); color: var(--accent); }
+  #status { font-size: 12px; color: var(--muted); margin-top: 6px; min-height: 1em; }
+  .sw { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 6px; vertical-align: middle; }
+  .counts { display: flex; gap: 12px; font-size: 13px; margin-bottom: 8px; }
+  .counts b { font-variant-numeric: tabular-nums; }
+  ul#list { list-style: none; margin: 0; padding: 0; }
+  #list li { border: 1px solid var(--border); border-radius: 8px; padding: 8px 10px; margin-bottom: 6px; cursor: pointer; }
+  #list li:hover { border-color: var(--accent); }
+  #list .n { font-weight: 600; }
+  #list .t { color: var(--muted); font-size: 12px; }
+  .badge { display: inline-block; font-size: 11px; padding: 1px 6px; border-radius: 999px; border: 1px solid currentColor; margin-left: 4px; }
+  .leaflet-popup-content { font-size: 13px; }
+  .leaflet-popup-content h3 { margin: 0 0 4px; font-size: 14px; }
+  .leaflet-popup-content table { border-collapse: collapse; }
+  .leaflet-popup-content td { padding: 1px 6px 1px 0; vertical-align: top; }
+  .note { font-size: 12px; color: var(--muted); }
+  @media (max-width: 760px) {
+    #app { grid-template-columns: 1fr; grid-template-rows: 55vh auto; }
+    aside { order: 2; border-right: 0; border-top: 1px solid var(--border); }
+    #map { order: 1; }
+  }
+</style>
+</head>
+<body>
+<div id="app">
+  <aside>
+    <h1>Actuele dronezones</h1>
+    <p class="sub">Alleen zones die nu gelden of binnen de gekozen periode ingaan. Bron: het officiële ED-269 JSON-bestand.</p>
+
+    <fieldset>
+      <legend>Gegevens</legend>
+      <label for="url">URL van ED-269 JSON</label>
+      <div class="row">
+        <input id="url" type="text" placeholder="https://…/uas-zones.json">
+        <button id="load" class="primary">Laad</button>
+      </div>
+      <div id="drop">Of sleep het .json-bestand hierheen / <a href="#" id="pick">kies bestand</a></div>
+      <input id="file" type="file" accept=".json,application/json" hidden>
+      <div id="status"></div>
+    </fieldset>
+
+    <fieldset>
+      <legend>Periode</legend>
+      <label for="from">Vanaf (lokale tijd)</label>
+      <div class="row">
+        <input id="from" type="datetime-local">
+        <button id="nowBtn" title="Zet op nu">Nu</button>
+      </div>
+      <label for="days">Vooruitkijken: <b id="daysOut">3</b> dag(en)</label>
+      <input id="days" type="range" min="0" max="14" step="1" value="3">
+    </fieldset>
+
+    <fieldset>
+      <legend>Filters</legend>
+      <label><input type="checkbox" id="showPerm" checked> Permanente zones tonen</label>
+      <label><input type="checkbox" id="showUpcoming" checked> Toekomstige zones (binnen periode) tonen</label>
+      <div id="restrFilters"></div>
+      <input id="q" type="search" placeholder="Zoek op naam…" style="margin-top:6px">
+    </fieldset>
+
+    <div class="counts">
+      <span>Nu actief: <b id="cActive">0</b></span>
+      <span>Komend: <b id="cUpcoming">0</b></span>
+      <span>Permanent: <b id="cPerm">0</b></span>
+    </div>
+    <p class="note" style="margin:0 0 6px">Lijst toont tijdelijke zones (actief en komend), gesorteerd op starttijd.</p>
+    <ul id="list"></ul>
+    <p class="note">Hulpmiddel, geen officiële bron. Controleer altijd de officiële kaart en NOTAM’s voor je vliegt. Tijden in het bestand zijn UTC; hier getoond in je lokale tijd.</p>
+  </aside>
+  <div id="map"></div>
+</div>
+
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script src="zones.js"></script>
+<script>
+(function () {
+  "use strict";
+  var RESTR = {
+    PROHIBITED:        { label: "Verboden",               color: "var(--prohibited)", hex: "#d1343b" },
+    REQ_AUTHORISATION: { label: "Toestemming vereist",    color: "var(--auth)",       hex: "#e07b12" },
+    CONDITIONAL:       { label: "Voorwaardelijk",         color: "var(--conditional)",hex: "#c9a70a" },
+    NO_RESTRICTION:    { label: "Geen beperking",         color: "var(--none)",       hex: "#2f9e57" },
+    UNKNOWN:           { label: "Onbekend",               color: "var(--unknown)",    hex: "#6b7280" }
+  };
+  var $ = function (id) { return document.getElementById(id); };
+  var store = {
+    get: function (k) { try { return localStorage.getItem(k); } catch (e) { return null; } },
+    set: function (k, v) { try { localStorage.setItem(k, v); } catch (e) {} }
+  };
+
+  var map = L.map("map", { preferCanvas: true }).setView([52.2, 5.3], 8);
+  L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
+    maxZoom: 19, attribution: "&copy; OpenStreetMap-bijdragers"
+  }).addTo(map);
+  var layer = L.featureGroup().addTo(map);
+
+  var zones = [];          // normalized features
+  var enabledRestr = {};   // restriction -> bool
+  var firstRender = true;
+
+  // ---------- UI setup ----------
+  Object.keys(RESTR).forEach(function (k) {
+    enabledRestr[k] = true;
+    var l = document.createElement("label");
+    l.innerHTML = '<input type="checkbox" checked data-r="' + k + '"> <span class="sw" style="background:' +
+      RESTR[k].color + '"></span>' + RESTR[k].label;
+    $("restrFilters").appendChild(l);
+  });
+  $("restrFilters").addEventListener("change", function (e) {
+    var r = e.target.getAttribute("data-r");
+    if (r) { enabledRestr[r] = e.target.checked; render(); }
+  });
+
+  function toLocalInput(ms) {
+    var d = new Date(ms), p = function (n) { return String(n).padStart(2, "0"); };
+    return d.getFullYear() + "-" + p(d.getMonth() + 1) + "-" + p(d.getDate()) + "T" + p(d.getHours()) + ":" + p(d.getMinutes());
+  }
+  function setNow() { $("from").value = toLocalInput(Date.now()); }
+  setNow();
+  $("nowBtn").onclick = function () { setNow(); render(); };
+  $("from").onchange = render;
+  $("days").oninput = function () { $("daysOut").textContent = this.value; render(); };
+  ["showPerm", "showUpcoming"].forEach(function (id) { $(id).onchange = render; });
+  $("q").oninput = render;
+
+  var savedDays = store.get("dz.days");
+  if (savedDays) { $("days").value = savedDays; $("daysOut").textContent = savedDays; }
+  var savedUrl = store.get("dz.url");
+  if (savedUrl) $("url").value = savedUrl;
+
+  // ---------- loading ----------
+  function status(msg, isErr) { $("status").textContent = msg; $("status").style.color = isErr ? "var(--prohibited)" : ""; }
+
+  function ingest(text, source) {
+    var json;
+    try { json = JSON.parse(text); } catch (e) { status("Kan JSON niet lezen: " + e.message, true); return; }
+    zones = Zones.extractFeatures(json).map(function (z) { z.shapes = Zones.shapes(z); return z; })
+      .filter(function (z) { return z.shapes.length; });
+    if (!zones.length) { status("Geen zones met geometrie gevonden in " + source + ".", true); return; }
+    status(zones.length + " zones geladen uit " + source + ".");
+    firstRender = true;
+    render();
+  }
+
+  $("load").onclick = function () {
+    var u = $("url").value.trim();
+    if (!u) return;
+    store.set("dz.url", u);
+    status("Laden…");
+    fetch(u).then(function (r) {
+      if (!r.ok) throw new Error("HTTP " + r.status);
+      return r.text();
+    }).then(function (t) { ingest(t, u); }).catch(function (e) {
+      status("Laden mislukt (" + e.message + "). De server staat downloaden vanaf een andere site mogelijk niet toe (CORS): download het bestand en sleep het hierheen.", true);
+    });
+  };
+  $("pick").onclick = function (e) { e.preventDefault(); $("file").click(); };
+  $("file").onchange = function () { if (this.files[0]) readFile(this.files[0]); };
+  function readFile(f) { var r = new FileReader(); r.onload = function () { ingest(r.result, f.name); }; r.readAsText(f); }
+  var drop = $("drop");
+  ["dragenter", "dragover"].forEach(function (ev) { document.addEventListener(ev, function (e) { e.preventDefault(); drop.classList.add("over"); }); });
+  ["dragleave", "drop"].forEach(function (ev) { document.addEventListener(ev, function (e) { e.preventDefault(); if (ev === "drop" || e.target === drop) drop.classList.remove("over"); }); });
+  document.addEventListener("drop", function (e) { var f = e.dataTransfer.files[0]; if (f) readFile(f); });
+
+  // ---------- rendering ----------
+  var fmt = new Intl.DateTimeFormat("nl-NL", { weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
+  function fmtIv(iv, winStart, winEnd) {
+    return (iv[0] <= winStart ? "nu (al actief)" : fmt.format(iv[0])) + " – " + (iv[1] >= winEnd ? "na einde periode" : fmt.format(iv[1]));
+  }
+  function esc(s) { return String(s == null ? "" : s).replace(/[&<>"]/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]; }); }
+  function limit(v, ref, uom) { return v == null ? "?" : v + " " + (uom || "M").toLowerCase() + (ref ? " " + ref : ""); }
+
+  function popup(z, c, winStart, winEnd) {
+    var r = RESTR[z.restriction] || RESTR.UNKNOWN;
+    var s = z.shapes[0];
+    var h = "<h3>" + esc(z.name) + "</h3><table>";
+    h += "<tr><td>Restrictie</td><td><b style='color:" + r.hex + "'>" + r.label + "</b></td></tr>";
+    h += "<tr><td>Hoogte</td><td>" + limit(s.lower, s.lowerRef, s.uom) + " – " + limit(s.upper, s.upperRef, s.uom) + "</td></tr>";
+    if (z.reason.length) h += "<tr><td>Reden</td><td>" + esc(z.reason.join(", ")) + (z.otherReasonInfo ? " (" + esc(z.otherReasonInfo) + ")" : "") + "</td></tr>";
+    h += "<tr><td>Geldig</td><td>" + (c.permanent ? "Permanent" : c.intervals.slice(0, 6).map(function (iv) { return fmtIv(iv, winStart, winEnd); }).join("<br>") +
+      (c.intervals.length > 6 ? "<br>… +" + (c.intervals.length - 6) + " vensters" : "")) + "</td></tr>";
+    if (z.message) h += "<tr><td>Bericht</td><td>" + esc(z.message) + "</td></tr>";
+    z.zoneAuthority.forEach(function (a) {
+      var bits = [a.name, a.service, a.phone, a.email, a.siteURL].filter(Boolean).map(esc);
+      if (a.siteURL) bits[bits.length - 1] = "<a href='" + esc(a.siteURL) + "' target='_blank' rel='noopener'>" + esc(a.siteURL) + "</a>";
+      if (bits.length) h += "<tr><td>Instantie</td><td>" + bits.join("<br>") + "</td></tr>";
+    });
+    if (z.id) h += "<tr><td>ID</td><td>" + esc(z.id) + "</td></tr>";
+    return h + "</table>";
+  }
+
+  function render() {
+    store.set("dz.days", $("days").value);
+    layer.clearLayers();
+    $("list").innerHTML = "";
+    if (!zones.length) return;
+
+    var now = new Date($("from").value).getTime();
+    if (isNaN(now)) now = Date.now();
+    var until = now + (+$("days").value) * Zones.DAY_MS + 1; // +1ms so 0 days still means "right now"
+    var showPerm = $("showPerm").checked, showUp = $("showUpcoming").checked;
+    var q = $("q").value.trim().toLowerCase();
+    var counts = { active: 0, upcoming: 0, perm: 0 };
+    var listed = [];
+
+    zones.forEach(function (z) {
+      if (!enabledRestr[RESTR[z.restriction] ? z.restriction : "UNKNOWN"]) return;
+      if (q && z.name.toLowerCase().indexOf(q) < 0) return;
+      var c = Zones.classify(z, now, until);
+      if (!c) return;
+      if (c.permanent && !showPerm) return;
+      if (c.status === "upcoming" && !showUp) return;
+      if (c.permanent) counts.perm++; else counts[c.status]++;
+
+      var r = RESTR[z.restriction] || RESTR.UNKNOWN;
+      var style = c.status === "active"
+        ? { color: r.hex, weight: c.permanent ? 1 : 2.5, fillOpacity: c.permanent ? 0.18 : 0.35 }
+        : { color: r.hex, weight: 2, dashArray: "6 5", fillOpacity: 0.08 };
+      var group = L.featureGroup();
+      z.shapes.forEach(function (s) { L.polygon(s.latlngs, style).addTo(group); });
+      group.bindPopup(function () { return popup(z, c, now, until); }, { maxWidth: 340 });
+      group.addTo(layer);
+      if (c.status === "upcoming" || !c.permanent) group.bringToFront();
+      if (!c.permanent) listed.push({ z: z, c: c, g: group, r: r });
+    });
+
+    $("cActive").textContent = counts.active;
+    $("cUpcoming").textContent = counts.upcoming;
+    $("cPerm").textContent = counts.perm;
+
+    listed.sort(function (a, b) { return a.c.nextStart - b.c.nextStart; });
+    var frag = document.createDocumentFragment();
+    listed.forEach(function (it) {
+      var li = document.createElement("li");
+      var when = it.c.status === "active"
+        ? "Actief tot " + (it.c.currentEnd >= until ? "na einde periode" : fmt.format(it.c.currentEnd))
+        : "Vanaf " + fmt.format(it.c.nextStart);
+      li.innerHTML = '<div class="n"><span class="sw" style="background:' + it.r.hex + '"></span>' + esc(it.z.name) +
+        '<span class="badge" style="color:' + it.r.hex + '">' + (it.c.status === "active" ? "nu" : "komend") + '</span></div>' +
+        '<div class="t">' + it.r.label + " · " + when + "</div>";
+      li.onclick = function () { map.fitBounds(it.g.getBounds(), { maxZoom: 13 }); it.g.openPopup(); };
+      frag.appendChild(li);
+    });
+    $("list").appendChild(frag);
+    if (!listed.length) $("list").innerHTML = '<li class="t" style="cursor:default">Geen tijdelijke zones in deze periode.</li>';
+
+    if (firstRender && layer.getLayers().length) { map.fitBounds(layer.getBounds()); firstRender = false; }
+  }
+
+  // Auto-load the remembered URL.
+  if (savedUrl) $("load").click();
+})();
+</script>
+</body>
+</html>
